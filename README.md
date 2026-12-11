@@ -1,50 +1,63 @@
 # anyoauth_sdk
 
-Generated AnyOAuth elixir confidential-backend SDK, version 0.1.0. MIT licensed. Model descriptors are generated from OpenAPI and embedded in the runtime (also published in schema.json). Objects use JSON field names; optional additive response fields are preserved.
+Google and GitHub login for your app. [Quickstart](https://anyoauth.com/docs/) · [Frontend integrations](https://anyoauth.com/docs/frontend-integrations/) · [Custom integration](https://anyoauth.com/docs/custom-integration/)
 
-## Install / build
+## Install
 
-Add `{:anyoauth_sdk, path: "path/to/sdks/elixir"}` to Mix dependencies; run `mix deps.get && mix compile`. Jason is the only package dependency.
+Elixir 1.14+: add `{:anyoauth_sdk, path: "/absolute/path/to/anyoauth-elixir"}` to Mix dependencies and run `mix deps.get`.
 
-From this SDK repository root:
+The new helpers are in the updated source; initial published `0.1.0` packages predate them. Registry publication and GitHub source distribution are separate steps.
 
-```sh
-mix deps.get && mix compile --warnings-as-errors
-python3 tests/selftest.py
-elixir -pa _build/dev/lib/anyoauth_sdk/ebin -pa _build/dev/lib/jason/ebin tests/conformance.exs < input.json
+## Custom backend integration
+
+Register your exact callback and keep credentials on your backend. This SDK exposes the two manual methods; the managed router currently ships in the Node SDK.
+
+### Start login
+
+```elixir
+client = AnyOAuth.new((System.get_env("ANYOAUTH_CLIENT_ID") || "YOUR_CLIENT_ID"), (System.get_env("ANYOAUTH_CLIENT_SECRET") || "YOUR_CLIENT_SECRET"), (System.get_env("ANYOAUTH_API_ORIGIN") || "https://api.anyoauth.com"))
+
+# After this call, save loginAttempt in the browser-bound server session, persist it, then redirect to url.
+login = AnyOAuth.start_login(client, %{"provider" => "google", "redirectUri" => (System.get_env("ANYOAUTH_REDIRECT_URI") || "https://your-app.example/auth/callback")})
 ```
 
-The runner reads one JSON object and prints one JSON result. Example input: `{"action":"pkceChallenge","params":{"codeVerifier":"dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"}}`. Tests use a local HTTP server and dummy credentials only.
+Save `loginAttempt` in the initiating browser's server session, persist it, then redirect to `url`.
 
-## Public API
+### Complete login
 
-Construct `AnyOAuth.new(client_id, client_secret, base_url)` and pass the returned client as the first argument to each method. The origin defaults to https://api.anyoauth.com. Each operation accepts a parameter map with string keys.
+```elixir
+client = AnyOAuth.new((System.get_env("ANYOAUTH_CLIENT_ID") || "YOUR_CLIENT_ID"), (System.get_env("ANYOAUTH_CLIENT_SECRET") || "YOUR_CLIENT_SECRET"), (System.get_env("ANYOAUTH_API_ORIGIN") || "https://api.anyoauth.com"))
 
-- `exchange_code`
-- `profile`
-- `revoke`
-- `providers`
-- `pkce_challenge`
-- `authorization_url`
-- `validate_callback`
-- `create_transaction`
+# Inside your callback route: session is the initiating browser's server-side session.
+# pendingLogin is the loginAttempt you saved before redirecting. Reject a missing session/attempt.
+result = AnyOAuth.complete_login(client, %{"loginAttempt" => session["pendingLogin"]})
+```
 
-Canonical parameters: exchangeCode {code, codeVerifier, redirectUri}; profile/revoke {accessToken}; pkceChallenge {codeVerifier}; authorizationUrl {provider, redirectUri, state, codeChallenge}; validateCallback {callbackUrl, redirectUri, state, expiresAt}; createTransaction {}. Revocation returns null/nil. Errors expose status, code and safe message. Default timeout is 10 seconds with no redirects or retries.
+Here `session.pendingLogin` (or its language equivalent) is the saved attempt, not a global value. Keep it for `pending`; clear it for terminal results. Only `succeeded` with `profile` creates your application's session. Use `profile.subject` as the user key, rotate your session ID, and destroy that session on logout. Names and emails may be null.
 
-Persist the transaction in the initiating browser's server session, binding it to the exact registered callback. Construct the authorization URL locally, then navigate the browser. Validate the callback and consume the saved transaction atomically (including provider denial). Exchange once with the original verifier, retrieve profile, identify by subject rather than email, and create your application's session. Nullable profile fields are legitimate. Keep secrets on the backend; never put tokens or the verifier in URLs. Helpers do not manage session storage.
+Attempts expire in ten minutes and terminal results are one-time. On an uncertain retrieval failure, start again rather than automatically retrying. [Custom integration guide](https://anyoauth.com/docs/custom-integration/).
 
-Generated reproducibly by `node sdks/generate.mjs --target=elixir`; edit sdks/templates/server-dynamic.mjs rather than generated sources.
+## Reference and compatibility
 
-## Standalone conformance
+[sdk.json](sdk.json) defines public methods, inputs, outputs and supported managed integrations. [schema.json](schema.json) contains HTTP and SDK models. Field names stay camelCase; methods use the language's normal casing. Existing SDK methods and HTTP payloads remain compatible.
 
-Run `node tests/check.mjs` from this package after installing/building dependencies. The shared suite exercises all eight public actions through the native runtime, schema failures, wire formats, redirects, no retries, and deadlines. Node is a test harness dependency only.
+- `start_login`
+- `complete_login`
+- `get_profile`
+- `get_providers`
+- `revoke_profile_token`
+- `create_login_attempt`
+- `create_login_url`
+- `validate_login_callback`
+
+## Verify
+
+Run `node verify.mjs` with the native toolchain installed. Tests use local fixtures, not production credentials.
+
+License: MIT.
 
 ## Source and releases
 
 Repository: https://github.com/AnyOAuth/anyoauth-elixir
 
-GitHub prerelease: https://github.com/AnyOAuth/anyoauth-elixir/releases/tag/v0.1.0
-
-Clone this repository, then run `node verify.mjs` with the native toolchain installed to build and execute the package's conformance suite. Source is generated in the AnyOAuth monorepo; propose changes there so every language stays aligned. GitHub hosts source archives and checksums. Package registry publication is separate.
-
-This initial source release has full advertised-method conformance coverage. Runtime line/branch coverage for the whole language matrix remains a separate release gate; see https://anyoauth.com/docs/libraries/.
+Initial source prerelease: https://github.com/AnyOAuth/anyoauth-elixir/releases/tag/v0.2.0. See the installation section for availability of the new API. Source is generated in the AnyOAuth monorepo; propose changes there so every language stays aligned. Registry publication and GitHub distribution are separate release steps.
